@@ -22,12 +22,48 @@ class TodoHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def read_json_body(self):
+        """读取请求体并解析成字典；长度不对或 JSON 不合法时返回 None。"""
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return None
+        if length <= 0 or length > 1024 * 1024:  # 最多 1 MB，避免超大请求
+            return None
+        raw = self.rfile.read(length)
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return None
+        return data if isinstance(data, dict) else None
+
     def do_GET(self):
         path = urlparse(self.path).path
         if path == "/todos":
             self.send_json(200, db.get_all_todos(self.db_path))
         else:
             self.send_json(404, {"error": "路径不存在"})
+
+    def do_POST(self):
+        if urlparse(self.path).path != "/todos":
+            self.send_json(404, {"error": "路径不存在"})
+            return
+
+        data = self.read_json_body()
+        if data is None:
+            self.send_json(400, {"error": "请求体必须是合法的 JSON 对象"})
+            return
+        title = data.get("title")
+        if not isinstance(title, str) or not title.strip():
+            self.send_json(400, {"error": "字段 title 必须是非空字符串"})
+            return
+        completed = data.get("completed", False)
+        if not isinstance(completed, bool):
+            self.send_json(400, {"error": "字段 completed 必须是布尔值"})
+            return
+
+        todo = db.create_todo(title.strip(), completed, self.db_path)
+        self.send_json(201, todo)
 
     def log_message(self, fmt, *args):
         """打印每条请求，方便调试。"""

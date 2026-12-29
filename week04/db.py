@@ -2,6 +2,7 @@
 
 import sqlite3
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 
 # 数据库默认放在 app.py 同目录，这样从哪个目录启动服务都能找到同一个文件
@@ -57,3 +58,15 @@ def get_all_todos(db_path=DEFAULT_DB):
     with connect(db_path) as conn:
         rows = conn.execute("SELECT * FROM todos ORDER BY id").fetchall()
     return [row_to_dict(row) for row in rows]
+
+
+def create_todo(title, completed=False, db_path=DEFAULT_DB):
+    """插入一条待办并返回刚插入的记录（含自增 id 和创建时间）。"""
+    created_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with connect(db_path) as conn:
+        cur = conn.execute(
+            "INSERT INTO todos (title, completed, created_at) VALUES (?, ?, ?)",
+            (title, int(completed), created_at),
+        )
+        row = conn.execute("SELECT * FROM todos WHERE id = ?", (cur.lastrowid,)).fetchone()
+    return row_to_dict(row)
