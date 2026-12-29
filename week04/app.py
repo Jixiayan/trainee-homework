@@ -2,8 +2,9 @@
 
 import argparse
 import json
+import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import db
 
@@ -38,11 +39,47 @@ class TodoHandler(BaseHTTPRequestHandler):
         return data if isinstance(data, dict) else None
 
     def do_GET(self):
-        path = urlparse(self.path).path
+        parsed = urlparse(self.path)
+        path = parsed.path
+
         if path == "/todos":
+            params = parse_qs(parsed.query, keep_blank_values=True)
+            unknown = set(params) - {"q"}
+            if unknown:
+                self.send_json(400, {"error": "不支持的查询参数：" + ", ".join(sorted(unknown))})
+                return
+            q_values = params.get("q")
+            if q_values is not None:
+                if len(q_values) != 1 or not q_values[0].strip():
+                    self.send_json(400, {"error": "q 参数只能出现一次且不能为空"})
+                    return
+                keyword = q_values[0].strip()
+                todos = db.search_todos(keyword, self.db_path)
+                if not todos:
+                    self.send_json(404, {"error": f"没有找到包含「{keyword}」的待办"})
+                    return
+                self.send_json(200, todos)
+                return
             self.send_json(200, db.get_all_todos(self.db_path))
-        else:
-            self.send_json(404, {"error": "路径不存在"})
+            return
+
+        # GET /todos/<id>：方便按编号查单条，也用于演示 404
+        match = re.fullmatch(r"/todos/(\d+)", path)
+        if match:
+            todo = db.get_todo(int(match.group(1)), self.db_path)
+            if todo is None:
+                self.send_json(404, {"error": "待办不存在"})
+                return
+            self.send_json(200, todo)
+            return
+
+        self.send_json(404, {"error": "路径不存在"})
+
+    def do_PUT(self):
+        self.send_json(405, {"error": "不支持的请求方法"})
+
+    do_DELETE = do_PUT
+    do_PATCH = do_PUT
 
     def do_POST(self):
         if urlparse(self.path).path != "/todos":

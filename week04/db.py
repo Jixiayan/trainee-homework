@@ -60,6 +60,27 @@ def get_all_todos(db_path=DEFAULT_DB):
     return [row_to_dict(row) for row in rows]
 
 
+def get_todo(todo_id, db_path=DEFAULT_DB):
+    """按 id 查单条待办；查不到返回 None。"""
+    with connect(db_path) as conn:
+        row = conn.execute("SELECT * FROM todos WHERE id = ?", (todo_id,)).fetchone()
+    return row_to_dict(row) if row is not None else None
+
+
+def search_todos(keyword, db_path=DEFAULT_DB):
+    """按标题模糊搜索关键词。
+
+    用参数化查询防 SQL 注入；把 % 和 _ 转义掉，避免用户输入的通配符被当成 SQL 语法。
+    """
+    escaped = keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            "SELECT * FROM todos WHERE title LIKE ? ESCAPE '\\' ORDER BY id",
+            (f"%{escaped}%",),
+        ).fetchall()
+    return [row_to_dict(row) for row in rows]
+
+
 def create_todo(title, completed=False, db_path=DEFAULT_DB):
     """插入一条待办并返回刚插入的记录（含自增 id 和创建时间）。"""
     created_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
